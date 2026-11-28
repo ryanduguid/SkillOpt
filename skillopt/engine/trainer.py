@@ -83,6 +83,7 @@ from skillopt.optimizer.update_modes import (
     short_item_summary,
 )
 from skillopt.utils import compute_score, skill_hash
+from skillopt.utils.scoring import _extract_metric
 
 # ── Skill-aware reflection: appendix flush ───────────────────────────────────
 
@@ -339,6 +340,10 @@ _SECRET_KEYS = {
     "api_key",
     "openai_api_key",
 }
+# Credentials are stored under names like azure_openai_api_key,
+# target_qwen_chat_api_key or openai_compatible_api_key; these are the same
+# suffixes scripts/train.py treats as credentials in --cfg-options.
+_SECRET_SUFFIXES = ("api_key", "api-key", "token", "secret", "password")
 
 
 def _redact_value(val: str) -> str:
@@ -350,8 +355,13 @@ def _redact_value(val: str) -> str:
 def _redact_cfg(cfg: dict) -> dict:
     redacted = dict(cfg)
     for key in list(redacted):
-        if key.lower() in _SECRET_KEYS and redacted.get(key):
-            redacted[key] = _redact_value(str(redacted[key]))
+        name = str(key).lower()
+        value = redacted[key]
+        if (name in _SECRET_KEYS or name.endswith(_SECRET_SUFFIXES)) and value:
+            redacted[key] = _redact_value(str(value))
+        elif isinstance(value, dict):
+            # A section that flattening keeps as-is, e.g. --cfg-options gateway.api_key=...
+            redacted[key] = _redact_cfg(value)
     return redacted
 
 def _load_history(out_root: str) -> list[dict]:
@@ -550,13 +560,20 @@ def _compute_task_type_buckets(results: list[dict], task_types: list[str]) -> di
     for task in task_types + ["overall"]:
         buckets[task] = {"total": 0, "hard": 0, "soft": 0.0}
     for r in results:
-        tt = r.get("task_type", "other")
+        if r is None:
+            tt = "other"
+        else:
+            tt = (
+                r.get("task_type", "other")
+                if isinstance(r, dict)
+                else getattr(r, "task_type", "other")
+            ) or "other"
         for key in [tt, "overall"]:
             if key not in buckets:
                 buckets[key] = {"total": 0, "hard": 0, "soft": 0.0}
             buckets[key]["total"] += 1
-            buckets[key]["hard"] += float(r.get("hard", 0))
-            buckets[key]["soft"] += float(r.get("soft", 0.0))
+            buckets[key]["hard"] += _extract_metric(r, "hard")
+            buckets[key]["soft"] += _extract_metric(r, "soft")
     return buckets
 
 
@@ -833,6 +850,7 @@ class ReflACTTrainer:
             base_url=cfg.get("minimax_base_url") or None,
             api_key=cfg.get("minimax_api_key") or None,
             temperature=cfg.get("minimax_temperature"),
+            timeout_seconds=cfg.get("minimax_timeout_seconds"),
             max_tokens=cfg.get("minimax_max_tokens"),
             enable_thinking=cfg.get("minimax_enable_thinking"),
         )
@@ -1127,6 +1145,17 @@ class ReflACTTrainer:
             + ("gated (selection-set validation)"
                if slow_gate_with_selection
                else "force-accept (unconditional)")
+        )
+        # Slow-update / meta-skill inputs: cap the comparison trajectories so the
+        # prompt fits the optimizer's context, and re-ask on an unparsable answer.
+        # Defaults (0, 0) keep the previous behaviour.
+        longitudinal_traj_char_budget = int(cfg.get("longitudinal_traj_char_budget", 0) or 0)
+        longitudinal_parse_retries = int(cfg.get("longitudinal_parse_retries", 0) or 0)
+        print(
+            "  [longitudinal] traj_char_budget="
+            + (str(longitudinal_traj_char_budget) if longitudinal_traj_char_budget > 0
+               else "off (full trajectories)")
+            + f"  parse_retries={longitudinal_parse_retries}"
         )
         if current_score < 0:
             print(f"\n{'='*60}")
@@ -1940,6 +1969,8 @@ class ReflACTTrainer:
                         prev_rollout_dir=prev_rollout_dir,
                         curr_rollout_dir=curr_rollout_dir,
                         comparison_pairs=comparison_pairs,
+                        traj_char_budget=longitudinal_traj_char_budget,
+                        parse_retries=longitudinal_parse_retries,
                     )
                     slow_time = round(time.time() - t_slow, 1)
 
@@ -2237,6 +2268,8 @@ class ReflACTTrainer:
                         curr_skill=epoch_last_step_skill,
                         comparison_pairs=epoch_comparison_pairs or [],
                         prev_meta_skill_content=prev_meta_skill,
+                        traj_char_budget=longitudinal_traj_char_budget,
+                        parse_retries=longitudinal_parse_retries,
                     )
                     meta_skill_time = round(time.time() - t_meta_skill, 1)
 
