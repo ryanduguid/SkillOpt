@@ -62,6 +62,9 @@ docs/render_ablation_paper_tables.py
 docs/让*
 .gradio/
 .venv
+.coverage
+.coverage.*
+coverage-*.lcov
 
 # Local experiment launchers — contain machine-specific endpoints/identities, never commit
 tests/run_*.sh

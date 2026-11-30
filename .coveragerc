@@ -1,0 +1,13 @@
+[run]
+source =
+    docs
+    plugins
+    scripts
+    skillopt
+    skillopt_sleep
+    skillopt_webui
+relative_files = True
+patch = subprocess
+
+[report]
+include_namespace_packages = True
