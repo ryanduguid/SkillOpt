@@ -85,18 +85,20 @@ class TestDshSleepRunnerSecurity(unittest.TestCase):
                     found = dsh_sleep._which_no_cwd("skillopt-sleep")
                     self.assertEqual(Path(found).resolve(), (safe_bin / "skillopt-sleep").resolve())
 
+                pathext = os.pathsep.join([".CMD", ".EXE"])
                 with mock.patch.dict(
                     os.environ,
-                    {"PATH": path_with_cwd, "PATHEXT": ".CMD;.EXE"},
+                    {"PATH": path_with_cwd, "PATHEXT": pathext},
                     clear=True,
                 ):
                     found_win = dsh_sleep._which_no_cwd("skillopt-sleep")
+                    self.assertIsNotNone(found_win)
                     self.assertEqual(
                         Path(found_win).resolve(), (safe_bin / "skillopt-sleep.EXE").resolve()
                     )
 
                 cwd_only = os.pathsep.join(["", ".", str(project)])
-                with mock.patch.dict(os.environ, {"PATH": cwd_only, "PATHEXT": ".CMD;.EXE"}, clear=True):
+                with mock.patch.dict(os.environ, {"PATH": cwd_only, "PATHEXT": pathext}, clear=True):
                     self.assertIsNone(dsh_sleep._which_no_cwd("skillopt-sleep"))
             finally:
                 os.chdir(old_cwd)
