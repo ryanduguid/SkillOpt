@@ -180,7 +180,9 @@ def _dispatch(name: str, args: dict) -> str:
     return f"[error] unknown tool: {name}"
 
 
-def handle(req: dict):
+def handle(req: object):
+    if not isinstance(req, dict):
+        return _error(None, -32600, "invalid request: request must be a JSON object")
     method = req.get("method")
     id_ = req.get("id")
     if method == "initialize":
@@ -198,11 +200,18 @@ def handle(req: dict):
             for t in TOOLS
         ]})
     if method == "tools/call":
-        params = req.get("params") or {}
+        raw_params = req.get("params")
+        params = {} if raw_params is None else raw_params
+        if not isinstance(params, dict):
+            return _error(id_, -32602, "invalid params: params must be an object")
         name = params.get("name")
-        if name not in _BY_NAME:
+        if not isinstance(name, str) or name not in _BY_NAME:
             return _error(id_, -32602, f"unknown tool: {name}")
-        text = _dispatch(name, params.get("arguments") or {})
+        raw_args = params.get("arguments")
+        arguments = {} if raw_args is None else raw_args
+        if not isinstance(arguments, dict):
+            return _error(id_, -32602, "invalid params: arguments must be an object")
+        text = _dispatch(name, arguments)
         return _result(id_, {"content": [{"type": "text", "text": text}]})
     if method == "ping":
         return _result(id_, {})
@@ -216,9 +225,10 @@ def main() -> int:
             continue
         try:
             req = json.loads(line)
-        except Exception:
-            continue
-        resp = handle(req)
+        except json.JSONDecodeError:
+            resp = _error(None, -32700, "parse error")
+        else:
+            resp = handle(req)
         if resp is not None:
             sys.stdout.write(json.dumps(resp) + "\n")
             sys.stdout.flush()

@@ -1869,6 +1869,8 @@ class TestSlowUpdate(unittest.TestCase):
             replace_slow_field,
         )
         base = "# skill\nkeep me\n"
+        self.assertFalse(has_slow_field(base))
+        self.assertEqual(extract_slow_field(base), "")
         doc = replace_slow_field(base, "durable lesson A")
         self.assertTrue(has_slow_field(doc))
         self.assertIn("keep me", doc)
@@ -1879,6 +1881,60 @@ class TestSlowUpdate(unittest.TestCase):
         self.assertEqual(doc2.count(SLOW_UPDATE_END), 1)
         self.assertEqual(extract_slow_field(doc2), "durable lesson B")
         self.assertIn("keep me", doc2)
+
+    def test_orphan_start_marker_preserves_trailing_text(self):
+        from skillopt_sleep.slow_update import (
+            SLOW_UPDATE_START,
+            _strip_slow_fields,
+            extract_slow_field,
+            has_slow_field,
+            replace_slow_field,
+        )
+
+        doc = f"# skill\nintro\n{SLOW_UPDATE_START}\nimportant trailing guidance\n"
+        self.assertFalse(has_slow_field(doc))
+        self.assertEqual(extract_slow_field(doc), "")
+
+        stripped = _strip_slow_fields(doc)
+        self.assertNotIn(SLOW_UPDATE_START, stripped)
+        self.assertIn("intro", stripped)
+        self.assertIn("important trailing guidance", stripped)
+
+        replaced = replace_slow_field(doc, "durable lesson")
+        self.assertIn("important trailing guidance", replaced)
+        self.assertEqual(extract_slow_field(replaced), "durable lesson")
+
+        multi_orphan = f"A\n{SLOW_UPDATE_START}\nB\n{SLOW_UPDATE_START}\nC\n"
+        stripped_multi = _strip_slow_fields(multi_orphan)
+        self.assertNotIn(SLOW_UPDATE_START, stripped_multi)
+        self.assertIn("A", stripped_multi)
+        self.assertIn("B", stripped_multi)
+        self.assertIn("C", stripped_multi)
+
+    def test_stray_end_marker_before_start_uses_matching_end(self):
+        from skillopt_sleep.slow_update import (
+            SLOW_UPDATE_END,
+            SLOW_UPDATE_START,
+            extract_slow_field,
+            has_slow_field,
+            replace_slow_field,
+        )
+
+        doc = (
+            f"# skill\nstray {SLOW_UPDATE_END} before block\n\n"
+            f"{SLOW_UPDATE_START}\ndurable rule\n{SLOW_UPDATE_END}\n"
+        )
+        self.assertTrue(has_slow_field(doc))
+        self.assertEqual(extract_slow_field(doc), "durable rule")
+
+        updated = replace_slow_field(doc, "updated rule")
+        self.assertEqual(extract_slow_field(updated), "updated rule")
+        self.assertIn("stray  before block", updated)
+
+        unclosed = f"# skill\n{SLOW_UPDATE_END}\n{SLOW_UPDATE_START}\ntrailing text\n"
+        self.assertFalse(has_slow_field(unclosed))
+        self.assertEqual(extract_slow_field(unclosed), "")
+        self.assertIn("trailing text", replace_slow_field(unclosed, "lesson"))
 
     def test_run_slow_update_with_stub_backend(self):
         from skillopt_sleep.backend import Backend
