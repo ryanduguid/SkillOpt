@@ -32,15 +32,19 @@ SLOW_UPDATE_END = "<!-- SLOW_UPDATE_END -->"
 # ── protected-field helpers (mirror skillopt/optimizer/slow_update.py) ─────────
 
 def has_slow_field(skill: str) -> bool:
-    return SLOW_UPDATE_START in skill and SLOW_UPDATE_END in skill
+    s = skill.find(SLOW_UPDATE_START)
+    return s != -1 and skill.find(SLOW_UPDATE_END, s + len(SLOW_UPDATE_START)) != -1
 
 
 def extract_slow_field(skill: str) -> str:
     s = skill.find(SLOW_UPDATE_START)
-    e = skill.find(SLOW_UPDATE_END)
-    if s == -1 or e == -1:
+    if s == -1:
         return ""
-    return skill[s + len(SLOW_UPDATE_START):e].strip()
+    inner_start = s + len(SLOW_UPDATE_START)
+    e = skill.find(SLOW_UPDATE_END, inner_start)
+    if e == -1:
+        return ""
+    return skill[inner_start:e].strip()
 
 
 def _strip_slow_fields(skill: str) -> str:
@@ -48,10 +52,11 @@ def _strip_slow_fields(skill: str) -> str:
         s = skill.find(SLOW_UPDATE_START)
         if s == -1:
             break
-        e = skill.find(SLOW_UPDATE_END, s)
+        e = skill.find(SLOW_UPDATE_END, s + len(SLOW_UPDATE_START))
         if e == -1:
-            skill = skill[:s]
-            break
+            # Orphan start marker — remove only the marker, preserving trailing text.
+            skill = skill[:s] + skill[s + len(SLOW_UPDATE_START):]
+            continue
         skill = skill[:s] + skill[e + len(SLOW_UPDATE_END):]
     skill = skill.replace(SLOW_UPDATE_END, "")
     while "\n\n\n" in skill:
